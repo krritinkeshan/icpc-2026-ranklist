@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Build the regional pages: each site's released teams, sorted by overall standing.
+"""Build every page from the saved data.
 
 Inputs, all next to this script:
-  index.html   overall page, used as the template
-  pool.json    overall standings for all teams
-  <site>.csv   team list released by each site in SITES
+  template.html    shared page shell
+  pool.json        overall preliminary standings
+  amritapuri.csv   teams selected for Amritapuri, as released by the site
+  chennai.csv, kanpur.csv, mathura.csv
+                   official final ranklists, joined to preliminary usernames
+  codeforces.csv   Codeforces IDs found for each team
 
-Team name, institute and the site's own column come from the site's list. Everything
-else comes from the overall list. Stops with an error if a team or expected markup is missing.
+Stops with an error if a team is missing from the overall list or the template does not fit.
 """
 import csv
 import html
@@ -16,199 +18,243 @@ import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 PAGE_SIZE = 100
-OLD_COLUMN_CSS = (
-    'td:first-child,td:nth-child(n+5){text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}'
-    'td:nth-child(2){white-space:nowrap;font-family:monospace}'
-    'td:nth-child(3){font-weight:bold;min-width:200px;max-width:300px;overflow-wrap:anywhere}'
-    'td:nth-child(4){min-width:260px;max-width:360px;overflow-wrap:anywhere}'
-)
-NEW_COLUMN_CSS = (
-    'td:first-child,td:nth-child(2),td:nth-child(n+6){text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}'
-    'td:nth-child(3){white-space:nowrap;font-family:monospace}'
-    'td:nth-child(4){font-weight:bold;min-width:200px;max-width:300px;overflow-wrap:anywhere}'
-    'td:nth-child(5){min-width:260px;max-width:360px;overflow-wrap:anywhere}'
-)
-EXTRA_CSS = (
-    '.tag{display:inline-block;margin-left:6px;padding:0 8px;border-radius:999px;background:#e3edf7;'
-    'color:var(--navy);font-size:12px;white-space:nowrap}'
-    'tbody tr.tentative,tbody tr.tentative:hover{background:#fff4d6}'
-    '.tentative .tag{background:#fde9b0;color:#6b4e00}'
-    'tbody tr.waiting,tbody tr.waiting:hover{background:#e8eef5}'
-    '.waiting .tag{background:#d3deeb}\n'
-)
-MATCH_NOTE = 'lists team IDs, not preliminary usernames, so teams are matched to the overall list by team name and institute.'
+TEAM_SIZE = 3
+SAVED_ON = '31 December 2026'
+POOL_SOURCE = 'https://indiaicpc.in/selection_pool_2026.html'
+AWF_RULE = 'https://wc.indiaicpc.in/'
+IDS_NOTE = ('Codeforces IDs were looked up for regional teams that solved 6 or more preliminary problems. '
+            'IDs that could not be confirmed are left out.')
 
 
 @dataclass(frozen=True)
-class Site:
-    slug: str         # page and CSV name
-    label: str        # button text
+class Regional:
+    slug: str       # page and CSV name
+    name: str
     event: str
-    source: str       # official list
-    standing: str     # heading of the regional standing column
-    column: str       # heading of the column taken from the site's list
-    field: str        # CSV field shown in that column
-    notice: str = ''  # extra line in the page header
-    note: str = ''    # extra sentence in the footer
+    dates: str
+    source: str     # official list: the final ranklist once the contest is over
+    column: str     # heading of the column taken from the site's selection list
+    field: str      # CSV field shown in that column
+    finished: bool = True
 
 
-SITES = (
-    Site('amritapuri', 'Amritapuri', 'ICPC Amritapuri Onsite Round 2026',
-         'https://amritaicpc.in/selected-amritapuri', 'Amrita Standing', 'Site', 'Site'),
-    Site('mathura', 'Mathura', 'ICPC Mathura Regional 2026',
-         'https://mathuraicpc.in/ranklist', 'Mathura Standing', 'Selection Quota', 'Category',
-         note=f'Mathura {MATCH_NOTE}'),
-    Site('chennai', 'Chennai', 'ICPC Chennai Region 2026',
-         'https://icpcchennai.vercel.app/contest-info/official-ranklist', 'Chennai Standing', 'Category', 'Category',
-         notice="Chennai's site still marks this list as tentative.",
-         note='Chennai shows its waitlist by institute, so the WL numbers here follow overall standing.'),
-    Site('kanpur', 'Kanpur', 'ICPC Kanpur Regional 2026',
-         'https://kanpur.indiaicpc.in/onsite2026.html', 'Kanpur Standing', 'Selection Quota', 'Category',
-         note=f'Kanpur {MATCH_NOTE}'),
+AMRITAPURI = Regional('amritapuri', 'Amritapuri', 'ICPC Amritapuri Onsite Round 2026', '1–2 January 2027',
+                      'https://amritaicpc.in/selected-amritapuri', 'Site', 'Site', finished=False)
+FINISHED = (
+    Regional('chennai', 'Chennai', 'ICPC Chennai Region 2026', '10–11 December 2026',
+             'https://icpcchennai.vercel.app/final-ranklist', 'Category', 'Category'),
+    Regional('kanpur', 'Kanpur', 'ICPC Kanpur Regional 2026', '22–23 December 2026',
+             'https://kanpur.indiaicpc.in/ranklist_2026.html', 'Selection Quota', 'Category'),
+    Regional('mathura', 'Mathura', 'ICPC Mathura Regional 2026', '27–28 December 2026',
+             'https://mathuraicpc.in/ranklist', 'Selection Quota', 'Category'),
+)
+NAV = (
+    ('index.html', 'Overall'),
+    *((f'{r.slug}.html', r.name) for r in (AMRITAPURI, *FINISHED)),
+    *((f'{r.slug}-ranklist.html', f'{r.name} Ranklist') for r in FINISHED),
 )
 
 
-def swap(text, old, new):
-    found = text.count(old)
-    if found != 1:
-        raise SystemExit(f'Expected exactly one {old!r} in index.html, found {found}')
-    return text.replace(old, new)
+def read_csv(name):
+    with open(ROOT / name, encoding='utf-8-sig', newline='') as file:
+        return list(csv.DictReader(file))
 
 
-def swap_block(text, pattern, new):
-    text, found = re.subn(pattern, lambda _: new, text, flags=re.S)
-    if found != 1:
-        raise SystemExit(f'Expected exactly one match for {pattern!r}, found {found}')
-    return text
+def text(value):
+    return html.escape(str(value), quote=False)
 
 
 def cell(value):
-    return f'<td>{html.escape(value, quote=False)}</td>'
+    return f'<td>{text(value)}</td>'
 
 
-def nav_links(current):
-    links = [('index.html', 'Overall'), *((f'{site.slug}.html', site.label) for site in SITES)]
-    marker = ' aria-current="page"'
-    return ''.join(f'<a href="{href}"{marker if href == current else ""}>{label}</a>' for href, label in links)
+class Site:
+    """All the saved data, checked and indexed by preliminary username."""
 
+    def __init__(self):
+        self.template = (ROOT / 'template.html').read_text(encoding='utf-8')
+        pool = json.loads((ROOT / 'pool.json').read_text(encoding='utf-8'))
+        self.pool_headings, self.pool = pool['head'], pool['rows']
+        self.overall = {row[1]: row for row in self.pool}
+        self.order = {row[1]: index for index, row in enumerate(self.pool)}
+        self.teams = {r.slug: self.load_teams(r) for r in (AMRITAPURI, *FINISHED)}
+        self.in_amritapuri = {team['Username'] for team in self.teams[AMRITAPURI.slug]}
+        self.ranks = {r.slug: {team['Username']: int(team['Rank']) for team in self.teams[r.slug]} for r in FINISHED}
+        # College -> its (team, regional) wins. Every other team of that college is out of the AWF race.
+        self.winners = {}
+        for regional in FINISHED:
+            winner = next(team for team in self.teams[regional.slug] if team['Rank'] == '1')
+            self.winners.setdefault(self.college(winner), []).append((winner, regional))
+        self.codeforces = {}
+        for row in read_csv('codeforces.csv'):
+            self.codeforces.setdefault(row['Username'], []).append(row['Codeforces ID'])
+        self.check_codeforces()
 
-def waiting_number(team):
-    return team.get('Waiting', '').strip()
+    def load_teams(self, regional):
+        teams = read_csv(f'{regional.slug}.csv')
+        for team in teams:
+            team['Username'] = team['Username'].strip()
+        usernames = [team['Username'] for team in teams]
+        missing = [name for name in usernames if name not in self.overall]
+        if missing:
+            raise SystemExit(f'{len(missing)} {regional.name} teams are not in the overall list: {missing}')
+        if len(set(usernames)) != len(usernames):
+            raise SystemExit(f'{regional.slug}.csv has duplicate usernames')
+        if regional.finished and [int(team['Rank']) for team in teams] != list(range(1, len(teams) + 1)):
+            raise SystemExit(f'{regional.slug}.csv is not in rank order')
+        return teams
 
+    def check_codeforces(self):
+        unknown = [name for name in self.codeforces if name not in self.overall]
+        crowded = [name for name, ids in self.codeforces.items() if len(ids) > TEAM_SIZE]
+        ids = [handle.lower() for handles in self.codeforces.values() for handle in handles]
+        repeated = sorted({handle for handle in ids if ids.count(handle) > 1})
+        if unknown or crowded or repeated:
+            raise SystemExit(f'codeforces.csv: unknown teams {unknown}, over {TEAM_SIZE} IDs {crowded}, repeated IDs {repeated}')
 
-def load_teams(site, pool):
-    position = {row[1]: index for index, row in enumerate(pool)}
-    with open(ROOT / f'{site.slug}.csv', encoding='utf-8-sig', newline='') as file:
-        teams = list(csv.DictReader(file))
-    usernames = [team['Username'].strip() for team in teams]
-    missing = [name for name in usernames if name not in position]
-    if missing:
-        raise SystemExit(f'{len(missing)} {site.label} teams are not in the overall list: {missing}')
-    if len(set(usernames)) != len(usernames):
-        raise SystemExit(f'{site.slug}.csv has duplicate usernames')
-    # Selected teams first, then the waiting list, each by overall standing.
-    return sorted(((position[team['Username'].strip()], team) for team in teams),
-                  key=lambda item: (bool(waiting_number(item[1])), item[0]))
+    def college(self, team):
+        # The overall list spells each college one way; the regional sites do not.
+        return self.overall[team['Username']][3]
 
+    def team_cell(self, username, name, extra=''):
+        """Team name, opening to show the members' Codeforces IDs when any are known."""
+        ids = self.codeforces.get(username)
+        if not ids:
+            return f'<td>{text(name)}{extra}</td>'
+        links = ''.join(f'<a href="https://codeforces.com/profile/{quote(handle, safe="")}">{text(handle)}</a>' for handle in ids)
+        if len(ids) < TEAM_SIZE:
+            links += f'{TEAM_SIZE - len(ids)} not found'
+        return f'<td><details class="ids"><summary>{text(name)}</summary><div>{links}</div></details>{extra}</td>'
 
-def standing_labels(teams, pool):
-    """Number selected teams from 1. Teams tied overall share a number, as they do in the overall list."""
-    labels, previous = [], None
-    for number, (index, team) in enumerate(teams, 1):
-        if waiting_number(team):
-            labels.append(f'WL {waiting_number(team)}')
-            continue
-        labels.append(labels[-1] if pool[index][0] == previous else str(number))
-        previous = pool[index][0]
-    return labels
+    def write(self, page, *, headings, rows, team_column, college_column, username_column=None, search_columns,
+              summary='', legend='', **values):
+        marker = ' aria-current="page"'
+        nav = ''.join(f'<a href="{href}"{marker if href == page else ""}>{label}</a>' for href, label in NAV)
+        column_css = (f'td:nth-child({team_column + 1}){{font-weight:bold;min-width:200px;max-width:300px;white-space:normal;overflow-wrap:anywhere}}'
+                      f'td:nth-child({college_column + 1}){{min-width:260px;max-width:360px;white-space:normal;overflow-wrap:anywhere}}')
+        if username_column is not None:
+            column_css += f'td:nth-child({username_column + 1}){{font-family:monospace}}'
+        pages = math.ceil(len(rows) / PAGE_SIZE)
+        values.update(
+            nav=nav, column_css=column_css, rows='\n'.join(rows), row_count=f'{len(rows):,}',
+            headings=''.join(f'<th scope="col">{text(heading)}</th>' for heading in headings),
+            page_options=''.join(f'<option value="{n}">{n}</option>' for n in range(1, pages + 1)),
+            page_count=pages, page_size=PAGE_SIZE, search_columns=json.dumps(search_columns),
+            summary=f'\n<p>{summary}</p>' if summary else '', legend=f'{legend}\n' if legend else '')
+        used = set(re.findall(r'\{\{(\w+)\}\}', self.template))
+        if used != set(values):
+            raise SystemExit(f'{page}: template and values differ: {sorted(used ^ set(values))}')
+        filled = re.sub(r'\{\{(\w+)\}\}', lambda match: str(values[match[1]]), self.template)
+        (ROOT / page).write_text(filled, encoding='utf-8')
+        print(f'Wrote {page}: {len(rows):,} teams')
 
+    def build_overall(self):
+        rows = ['<tr>' + ''.join(map(cell, row[:2])) + self.team_cell(row[1], row[2]) + ''.join(map(cell, row[3:])) + '</tr>'
+                for row in self.pool]
+        self.write('index.html', title='Final Regional Selection Pool', heading='Final Regional Selection Pool',
+                   description='Unofficial copy of the final regional selection pool for the ICPC India Preliminary Contest 2026.',
+                   source=POOL_SOURCE, eyebrow='ICPC INDIA PRELIMINARY CONTEST 2026',
+                   caption='ICPC India Preliminary Contest 2026 — Final Regional Selection Pool',
+                   search_hint='Team name, institute, preliminary username or Codeforces ID',
+                   headings=self.pool_headings, rows=rows,
+                   username_column=1, team_column=2, college_column=3, search_columns=[1, 2, 3],
+                   footer=f'Unofficial copy saved on {SAVED_ON}. Not run by ICPC or its organisers. For official updates, '
+                          f'visit <a href="https://indiaicpc.in/">indiaicpc.in</a>. {IDS_NOTE}')
 
-def table_row(site, standing, overall, team):
-    tentative = team['Tentative'].strip() == 'true'
-    waiting = waiting_number(team)
-    name = html.escape(team['Team Name'], quote=False)
-    if team.get('WomenOnly', '').strip() == 'true':
-        name += ' <span class="tag">Women Only Slot</span>'
-    if tentative:
-        name += ' <span class="tag">Tentative</span>'
-    if waiting:
-        name += ' <span class="tag">Waiting List</span>'
-    cells = [
-        cell(overall[0]),
-        cell(standing),
-        cell(overall[1]),
-        f'<td>{name}</td>',
-        cell(team['Institution']),
-        cell(team[site.field]),
-        *map(cell, overall[4:]),
-    ]
-    row_class = ' class="tentative"' if tentative else ' class="waiting"' if waiting else ''
-    return f'<tr{row_class}>' + ''.join(cells) + '</tr>'
+    def build_teams(self, regional):
+        """One regional's teams, sorted by overall preliminary standing."""
+        teams = sorted(self.teams[regional.slug], key=lambda team: self.order[team['Username']])
+        rows, seed, previous = [], 0, None
+        for number, team in enumerate(teams, 1):
+            overall = self.overall[team['Username']]
+            # Teams tied overall share a seed, as they share a standing in the overall list.
+            seed = seed if overall[0] == previous else number
+            previous = overall[0]
+            tag = ' <span class="tag">Women Only Slot</span>' if team.get('WomenOnly') == 'true' else ''
+            rows.append('<tr>' + cell(overall[0]) + cell(seed) + cell(overall[1])
+                        + self.team_cell(overall[1], team['Team Name'], tag) + cell(team['Institution'])
+                        + cell(team[regional.field]) + ''.join(map(cell, overall[4:])) + '</tr>')
+        kind = 'Participating' if regional.finished else 'Selected'
+        count = f'{len(rows)} teams that took part' if regional.finished else f'{len(rows)} teams'
+        seed_heading = f'{regional.name} Seed'
+        self.write(f'{regional.slug}.html', title=f'{regional.name} {kind} Teams', heading=f'{kind} Teams',
+                   description=f'Unofficial list of {kind.lower()} teams for the {regional.event}, sorted by overall standing.',
+                   source=regional.source, eyebrow=regional.event.upper(),
+                   summary=f'{count}, sorted by overall standing. Onsite: {regional.dates}.',
+                   caption=f'{regional.event} — {kind} Teams by Overall Standing',
+                   search_hint=f'Team name, institute, {regional.column.lower()}, preliminary username or Codeforces ID',
+                   headings=['Standing', seed_heading, *self.pool_headings[1:4], regional.column, *self.pool_headings[4:]],
+                   rows=rows, username_column=2, team_column=3, college_column=4, search_columns=[2, 3, 4, 5],
+                   footer=f'Unofficial copy saved on {SAVED_ON}. Not run by ICPC or its organisers. '
+                          f'Team list from <a href="{regional.source}">{urlsplit(regional.source).hostname}</a>. '
+                          f'Standings from the <a href="index.html">overall selection pool</a>. {seed_heading} orders these teams by '
+                          f'preliminary standing. It is calculated here and is not an official rank. {IDS_NOTE}')
 
+    def other_regional(self, regional, team):
+        """Left-hand cell text, and whether the team ranked better at another finished regional."""
+        username, rank = team['Username'], int(team['Rank'])
+        if username in self.in_amritapuri:
+            return '(In Amritapuri)', False
+        for other in FINISHED:
+            other_rank = self.ranks[other.slug].get(username)
+            if other is not regional and other_rank:
+                better = other_rank < rank
+                return f'{"Better: " if better else ""}{other.name} rank {other_rank}', better
+        return '', False
 
-def build_page(site, template, pool):
-    teams = load_teams(site, pool)
-    labels = standing_labels(teams, pool)
-    rows = [table_row(site, label, pool[index], team) for label, (index, team) in zip(labels, teams)]
-    on_waiting_list = sum(bool(waiting_number(team)) for _, team in teams)
-    selected = len(rows) - on_waiting_list
-    pages = math.ceil(len(rows) / PAGE_SIZE)
-    options = ''.join(f'<option value="{n}">{n}</option>' for n in range(1, pages + 1))
-    summary = f'{selected} teams, sorted by overall standing'
-    if on_waiting_list:
-        summary += f', then {on_waiting_list} on the waiting list'
-    notice = f'\n<p>{site.notice}</p>' if site.notice else ''
-    note = f' {site.note}' if site.note else ''
-    host = urlsplit(site.source).hostname
-
-    page = swap(template, '<!-- saved from url=(0045)https://indiaicpc.in/selection_pool_2026.html -->\n', '')
-    page = swap(page, 'content="Unofficial copy of the final regional selection pool for the ICPC India Preliminary Contest 2026."',
-                f'content="Unofficial list of teams selected for the {site.event}, sorted by overall standing."')
-    page = swap(page, '<title>Final Regional Selection Pool | Unofficial copy</title>',
-                f'<title>{site.label} Selected Teams | Unofficial copy</title>')
-    page = swap(page, OLD_COLUMN_CSS, NEW_COLUMN_CSS)
-    page = swap(page, '</style>', EXTRA_CSS + '</style>')
-    page = swap(page, '<a href="https://indiaicpc.in/selection_pool_2026.html">Unofficial copy. See the official list</a><p class="eyebrow">ICPC INDIA PRELIMINARY CONTEST 2026</p>',
-                f'<a href="{site.source}">Unofficial copy. See the official list</a><p class="eyebrow">{site.event.upper()}</p>')
-    page = swap(page, '<h1>Final Regional Selection Pool</h1>', f'<h1>Selected Teams</h1>\n<p>{summary}</p>{notice}')
-    page = swap(page, nav_links('index.html'), nav_links(f'{site.slug}.html'))
-    page = swap(page, 'placeholder="Team name, institute or preliminary username"',
-                f'placeholder="Team name, institute, {site.column.lower()} or preliminary username"')
-    page = swap(page, 'aria-label="Selection pool pages"', f'aria-label="{site.label} list pages"')
-    page = swap(page, 'aria-label="Selection pool pages below table"', f'aria-label="{site.label} list pages below table"')
-    page = swap_block(page, r'(?<=<select id="page" aria-label="Select page">).*?(?=</select>)', options)
-    page = swap(page, '<span id="page-total">of 39</span>', f'<span id="page-total">of {pages}</span>')
-    page = swap(page, 'Page 1 of 39', f'Page 1 of {pages}')
-    page = swap(page, 'Showing teams 1–100 of 3,884. 100 teams per page.',
-                f'Showing teams 1–{min(PAGE_SIZE, len(rows))} of {len(rows)}. 100 teams per page.')
-    page = swap(page, 'aria-label="Final regional selection pool"', f'aria-label="{site.label} selected teams"')
-    page = swap(page, '<caption>ICPC India Preliminary Contest 2026 — Final Regional Selection Pool</caption>',
-                f'<caption>{site.event} — Selected Teams by Overall Standing</caption>')
-    page = swap(page, '<th scope="col">Standing</th>', f'<th scope="col">Standing</th><th scope="col">{site.standing}</th>')
-    page = swap(page, '<th scope="col">Institute Name(s)</th>',
-                f'<th scope="col">Institute Name(s)</th><th scope="col">{site.column}</th>')
-    page = swap_block(page, r'(?<=<tbody id="results">).*?(?=</tbody>)', '\n' + ''.join(rows))
-    page = swap_block(page, r'<footer>.*?</footer>',
-                      '<footer><p>Unofficial copy saved on 4 November 2026. Not run by ICPC or its organisers. '
-                      f'Team list from <a href="{site.source}">{host}</a>. '
-                      'Standings from the <a href="index.html">overall selection pool</a>. '
-                      f'{site.standing} is calculated here and is not an official rank.{note}</p></footer>')
-    # The two added columns move search to username, team, institute and the site's own column.
-    page = swap(page, '[1,2,3].map', '[2,3,4,5].map')
-
-    (ROOT / f'{site.slug}.html').write_text(page, encoding='utf-8')
-    print(f'Wrote {site.slug}.html: {selected} selected, {on_waiting_list} waiting, {pages} pages')
+    def build_ranklist(self, regional):
+        """One finished regional's official results, marked for the Asia West Finals race."""
+        teams = self.teams[regional.slug]
+        has_centres, has_problems = any(t['Centre'] for t in teams), any(t['Problems'] for t in teams)
+        rows = []
+        for team in teams:
+            other, better = self.other_regional(regional, team)
+            wins = self.winners.get(self.college(team), [])
+            own = [place.name for winner, place in wins if winner['Username'] == team['Username']]
+            out = bool(wins) and not own
+            extra = ''.join(f' <span class="tag">{name} winner</span>' for name in own)
+            if out:
+                topped = ' and '.join(f'“{text(winner["Team Name"])}” topped {place.name}' for winner, place in wins)
+                extra = f'<span class="note">Out of AWF race: college team {topped}</span>'
+            row_class = ' class="out"' if out else ' class="better"' if better else ''
+            rows.append(f'<tr{row_class}>' + cell(other) + cell(team['Rank'])
+                        + self.team_cell(team['Username'], team['Team Name'], extra) + cell(team['Institution'])
+                        + (cell(team['Centre']) if has_centres else '')
+                        + ''.join(cell(team[field]) for field in ('Problems Solved', 'Total Time', 'Penalty'))
+                        + (cell(team['Problems'].replace(' ', '')) if has_problems else '')
+                        + cell(self.overall[team['Username']][0]) + '</tr>')
+        headings = ['Other Regional', 'Rank', 'Team', 'Institute', *(['Centre'] if has_centres else []),
+                    'Solved', 'Total Time', 'Penalty', *(['Problems'] if has_problems else []), 'Prelims Standing']
+        legend = (
+            '<ul class="legend">'
+            '<li><span class="swatch out"></span>Out of the AWF (Asia West Finals) race: another team from the same college topped a regional. '
+            f'<a href="{AWF_RULE}">Asia West rules</a> leave out a champion college\'s other teams.</li>'
+            '<li><span class="swatch better"></span>The team has a better rank at another regional it already played.</li>'
+            f'<li><strong>(In Amritapuri)</strong> The team is still to play at Amritapuri on {AMRITAPURI.dates}.</li></ul>')
+        self.write(f'{regional.slug}-ranklist.html', title=f'{regional.name} Final Ranklist', heading='Final Ranklist',
+                   description=f'Unofficial copy of the {regional.event} final ranklist, marked for the Asia West Finals race.',
+                   source=regional.source, eyebrow=regional.event.upper(),
+                   summary=f'{len(rows)} teams. Onsite: {regional.dates}.', legend=legend,
+                   caption=f'{regional.event} — Final Ranklist',
+                   search_hint='Team name, institute, centre or Codeforces ID' if has_centres else 'Team name, institute or Codeforces ID',
+                   headings=headings, rows=rows, team_column=2, college_column=3,
+                   search_columns=[0, 2, 3, 4] if has_centres else [0, 2, 3],
+                   footer=f'Unofficial copy saved on {SAVED_ON}. Not run by ICPC or its organisers. '
+                          f'Results from <a href="{regional.source}">{urlsplit(regional.source).hostname}</a>. '
+                          f'The AWF, better-rank and Amritapuri marks are added here and are not official. {IDS_NOTE}')
 
 
 def main():
-    pool = json.loads((ROOT / 'pool.json').read_text(encoding='utf-8'))['rows']
-    template = (ROOT / 'index.html').read_text(encoding='utf-8')
-    for site in SITES:
-        build_page(site, template, pool)
+    site = Site()
+    site.build_overall()
+    for regional in (AMRITAPURI, *FINISHED):
+        site.build_teams(regional)
+    for regional in FINISHED:
+        site.build_ranklist(regional)
 
 
 if __name__ == '__main__':

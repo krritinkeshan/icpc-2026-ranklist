@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="{{description}}">
+<title>{{title}} | Unofficial copy</title>
+<style>
+:root{color-scheme:light;--navy:#12365a;--blue:#1763a6;--red:#b72932;--yellow:#f4c542}
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#24364a;font-family:Arial,Helvetica,sans-serif;line-height:1.6}
+a{color:#125d9e;text-underline-offset:3px}a:hover{text-decoration-thickness:2px}
+header{background:var(--navy);color:white;border-top:6px solid transparent;border-image:linear-gradient(90deg,var(--blue) 0 33.33%,var(--yellow) 33.33% 66.66%,var(--red) 66.66%) 1}
+.wrap{max-width:1320px;margin:auto;padding:30px 24px}header .wrap{padding-top:24px;padding-bottom:26px}
+header a{color:#fff}.eyebrow{margin:12px 0 4px;font-size:13px;letter-spacing:1.4px;font-weight:bold}h1{margin:0;font-size:clamp(26px,4vw,38px);line-height:1.2}header p:last-child{margin:10px 0 0;color:#dce8f4}
+.views{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}.views a{border:1px solid #9bacbf;border-radius:6px;padding:10px 16px;background:white;color:#24364a;font-weight:bold;text-decoration:none}.views a:hover{background:#eaf1f8}.views a[aria-current=page],.views a[aria-current=page]:hover{background:var(--navy);border-color:var(--navy);color:white}
+.legend{list-style:none;margin:0 0 18px;padding:0;font-size:14px}.legend li{margin:4px 0}.swatch{display:inline-block;width:16px;height:16px;margin-right:8px;border:1px solid #9bacbf;border-radius:4px;vertical-align:-3px}
+.pagination{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:16px 0}label{font-weight:bold}select,button{font:inherit;border:1px solid #9bacbf;border-radius:6px;padding:10px 12px;background:white;color:#24364a}button{cursor:pointer}button:hover:not(:disabled){background:#eaf1f8}button:disabled{opacity:.45;cursor:default}:focus-visible{outline:3px solid #1763a6;outline-offset:3px}
+.search{margin-bottom:18px}.search label{display:block;margin-bottom:6px}.search input{width:100%;max-width:650px;font:inherit;padding:12px;border:1px solid #9bacbf;border-radius:6px;background:white;color:#24364a}
+.status{margin:0 0 12px;color:#516477;font-size:14px}.table-wrap{overflow:auto;max-height:75vh;background:white;border:1px solid #dbe3ec;border-radius:8px}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:14px}caption{text-align:left;padding:14px 16px;font-weight:bold;color:var(--navy)}th{position:sticky;top:0;background:var(--navy);color:white;white-space:nowrap}th,td{padding:13px 14px;border-bottom:1px solid #e0e7ef;vertical-align:top;text-align:center}th{padding:13px 10px}td{white-space:nowrap;font-variant-numeric:tabular-nums}
+tbody tr:nth-child(even){background:#f4f8fc}tbody tr:hover{background:#eaf2fa}
+.out.swatch,tbody tr.out,tbody tr.out:hover{background:#fde0de}.better.swatch,tbody tr.better,tbody tr.better:hover{background:#fff1b8}
+.tag{display:inline-block;margin-left:6px;padding:0 8px;border-radius:999px;background:#e3edf7;color:var(--navy);font-size:12px;white-space:nowrap}
+.note{display:block;margin-top:4px;color:#8c1c24;font-size:12px;font-weight:normal}
+.ids summary{cursor:pointer;list-style:none;text-decoration:underline dotted;text-underline-offset:4px}.ids summary::-webkit-details-marker{display:none}.ids summary:hover{color:#125d9e}.ids div{margin-top:4px;font-size:13px;font-weight:normal}.ids div a{display:block}
+[hidden]{display:none!important}
+footer{font-size:14px;color:#526477;padding:24px 0 4px}footer p{margin:4px 0}.hint{font-size:13px;color:#526477}
+{{column_css}}
+@media(max-width:600px){.wrap{padding:20px 14px}.table-wrap{max-height:70vh}th,td{padding:11px 10px}}
+@media print{header{background:white;color:#12365a}header a,header p:last-child{color:#12365a}.views,.hint{display:none}.table-wrap{overflow:visible;max-height:none;border:0}th{position:static;background:#edf2f7;color:#12365a}tr{break-inside:avoid}.wrap{padding:12px}table{font-size:10px}td:nth-child(n){min-width:0;max-width:none;white-space:normal}th,td{padding:6px}thead{display:table-header-group}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><a href="{{source}}">Unofficial copy. See the official list</a><p class="eyebrow">{{eyebrow}}</p>
+<h1>{{heading}}</h1>{{summary}}
+</div></header>
+<main class="wrap">
+<nav class="views" aria-label="Choose list">{{nav}}</nav>
+{{legend}}<div class="search" id="search-controls" hidden><label for="search">Search teams</label><input id="search" type="search" placeholder="{{search_hint}}" autocomplete="off" aria-describedby="status"></div>
+<nav class="pagination" id="pagination" aria-label="Pages" hidden>
+<button id="previous" type="button">Previous</button>
+<label for="page">Page</label><select id="page" aria-label="Select page">{{page_options}}</select><span id="page-total">of {{page_count}}</span>
+<button id="next" type="button">Next</button>
+</nav>
+<p class="status" id="status" aria-live="polite">{{row_count}} teams.</p>
+<p id="empty" hidden>No teams match your search. Try another name or clear the search.</p>
+<noscript><p>Please enable JavaScript for search and 100-team pages. All teams are shown below when JavaScript is disabled.</p></noscript>
+<p class="hint">Click an underlined team name to see its members' Codeforces IDs. On smaller screens, scroll the table sideways to view all columns.</p>
+<div class="table-wrap" role="region" aria-label="{{title}}" tabindex="0">
+<table><caption>{{caption}}</caption><thead><tr>{{headings}}</tr></thead><tbody id="results">
+{{rows}}
+</tbody></table>
+</div>
+<nav class="pagination" id="pagination-bottom" aria-label="Pages, below table" hidden><button id="previous-bottom" type="button">Previous</button><span id="page-label">Page 1 of {{page_count}}</span><button id="next-bottom" type="button">Next</button></nav>
+<footer><p>{{footer}}</p></footer>
+</main>
+<script>
+"use strict";
+const entries=Array.from(document.querySelectorAll('#results tr'));
+const pageSize={{page_size}},pageSelect=document.getElementById('page'),search=document.getElementById('search');
+// Notes name a different team (the college's winner), so they are left out of search.
+const cellText=cell=>{const note=cell.querySelector('.note');return note?cell.textContent.replace(note.textContent,''):cell.textContent;};
+const searchable=entries.map(row=>({row,text:{{search_columns}}.map(i=>cellText(row.cells[i])).join(' ').toLowerCase()}));
+let currentPage=1,filtered=entries,totalPages=Math.ceil(entries.length/pageSize);
+function showPage(value){currentPage=Math.min(totalPages,Math.max(1,Number(value)||1));const start=(currentPage-1)*pageSize,end=Math.min(start+pageSize,filtered.length);entries.forEach(row=>{row.hidden=true;});filtered.slice(start,end).forEach(row=>{row.hidden=false;});pageSelect.value=String(currentPage);document.getElementById('status').textContent=filtered.length?`Showing teams ${(start+1).toLocaleString('en-IN')}–${end.toLocaleString('en-IN')} of ${filtered.length.toLocaleString('en-IN')}${search.value.trim()?' matching teams':''}. ${pageSize} teams per page.`:'0 matching teams.';document.getElementById('page-label').textContent=filtered.length?`Page ${currentPage} of ${totalPages}`:'No results';document.getElementById('page-total').textContent=filtered.length?`of ${totalPages}`:'(no results)';pageSelect.disabled=!filtered.length;document.getElementById('empty').hidden=filtered.length!==0;for(const suffix of ['', '-bottom']){document.getElementById('previous'+suffix).disabled=currentPage===1;document.getElementById('next'+suffix).disabled=currentPage===totalPages;}document.querySelector('.table-wrap').scrollTop=0;}
+function applySearch(){const terms=search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);filtered=searchable.filter(item=>terms.every(term=>item.text.includes(term))).map(item=>item.row);totalPages=Math.max(1,Math.ceil(filtered.length/pageSize));pageSelect.replaceChildren();for(let i=1;i<=totalPages;i++){const option=document.createElement('option');option.value=String(i);option.textContent=String(i);pageSelect.appendChild(option);}showPage(1);}
+for(const suffix of ['', '-bottom']){document.getElementById('previous'+suffix).addEventListener('click',()=>showPage(currentPage-1));document.getElementById('next'+suffix).addEventListener('click',()=>showPage(currentPage+1));}
+pageSelect.addEventListener('change',()=>showPage(pageSelect.value));
+search.addEventListener('input',applySearch);
+for(const id of ['search-controls','pagination','pagination-bottom'])document.getElementById(id).hidden=false;
+showPage(1);
+</script>
+</body>
+</html>
