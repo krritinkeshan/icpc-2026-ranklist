@@ -19,7 +19,7 @@ Data was saved on 31 December 2026. Amritapuri is on 1–2 January 2027, so its 
 These are added here and are not official.
 
 - **Light red:** another team from the same college topped a regional, so this team is out of the race for the Asia West Finals. The rule is on https://wc.indiaicpc.in/: "Other teams of the Champion Institutes (i.e., an institute that has at least one Champion Team) are not eligible to participate in AWC."
-- **Yellow:** the team did better at another regional it already played: more problems solved, or the same number and a better rank.
+- **Yellow:** the team has a better rank at another regional it already played.
 - **(In Amritapuri):** the team is still to play at Amritapuri.
 
 ## Data

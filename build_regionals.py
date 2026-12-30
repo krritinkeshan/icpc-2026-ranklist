@@ -208,19 +208,15 @@ class Site:
                           f'preliminary standing. It is calculated here and is not an official rank. {MEMBERS_NOTE}')
 
     def other_regional(self, regional, team):
-        """Left-hand cell, and whether the team did better at another finished regional.
-
-        Better means more problems solved, or the same number and a better rank.
-        """
+        """Left-hand cell, and whether the team ranked better at another finished regional."""
         if team['Username'] in self.in_amritapuri:
             return cell('(In Amritapuri)'), False
-        result = lambda entry: (-int(entry['Problems Solved']), int(entry['Rank']))
         for other in FINISHED:
             there = self.results[other.slug].get(team['Username'])
             if other is not regional and there:
-                better = result(there) < result(team)
+                better = int(there['Rank']) < int(team['Rank'])
                 return (f'<td>{"Better in " if better else ""}{other.name} <span class="detail">'
-                        f'{there["Problems Solved"]} solved, rank {there["Rank"]}</span></td>'), better
+                        f'rank {there["Rank"]}, {there["Problems Solved"]} solved</span></td>'), better
         return cell(''), False
 
     def build_ranklist(self, regional):
@@ -250,8 +246,7 @@ class Site:
             '<ul class="legend">'
             '<li><span class="swatch out"></span>Out of the AWF (Asia West Finals) race: another team from the same college topped a regional. '
             f'<a href="{AWF_RULE}">Asia West rules</a> leave out a champion college\'s other teams.</li>'
-            '<li><span class="swatch better"></span>The team did better at another regional it already played: more problems solved, '
-            'or the same number and a better rank.</li>'
+            '<li><span class="swatch better"></span>The team has a better rank at another regional it already played.</li>'
             f'<li><strong>(In Amritapuri)</strong> The team is still to play at Amritapuri on {AMRITAPURI.dates}.</li></ul>')
         self.write(f'{regional.slug}-ranklist.html', title=f'{regional.name} Final Ranklist', heading='Final Ranklist',
                    description=f'Unofficial copy of the {regional.event} final ranklist, marked for the Asia West Finals race.',
@@ -263,7 +258,7 @@ class Site:
                    search_columns=[0, 2, 3, 4] if has_centres else [0, 2, 3],
                    footer=f'Unofficial copy saved on {SAVED_ON}. Not run by ICPC or its organisers. '
                           f'Results from <a href="{regional.source}">{urlsplit(regional.source).hostname}</a>. '
-                          f'The AWF, better-result and Amritapuri marks are added here and are not official. {MEMBERS_NOTE}')
+                          f'The AWF, better-rank and Amritapuri marks are added here and are not official. {MEMBERS_NOTE}')
 
 
 def main():
