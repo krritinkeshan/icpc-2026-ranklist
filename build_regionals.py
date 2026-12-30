@@ -7,7 +7,7 @@ Inputs, all next to this script:
   amritapuri.csv   teams selected for Amritapuri, as released by the site
   chennai.csv, kanpur.csv, mathura.csv
                    official final ranklists, joined to preliminary usernames
-  codeforces.csv   Codeforces IDs found for each team
+  members.csv      team members, with a Codeforces ID where one is confirmed
 
 Stops with an error if a team is missing from the overall list or the template does not fit.
 """
@@ -26,8 +26,8 @@ TEAM_SIZE = 3
 SAVED_ON = '31 December 2026'
 POOL_SOURCE = 'https://indiaicpc.in/selection_pool_2026.html'
 AWF_RULE = 'https://wc.indiaicpc.in/'
-IDS_NOTE = ('Codeforces IDs were looked up for regional teams that solved 6 or more preliminary problems. '
-            'IDs that could not be confirmed are left out.')
+MEMBERS_NOTE = ('Members are known for teams that played Kanpur or Mathura and for some others. '
+                'A name that does not open has no confirmed Codeforces ID.')
 
 
 @dataclass(frozen=True)
@@ -89,10 +89,10 @@ class Site:
         for regional in FINISHED:
             winner = next(team for team in self.teams[regional.slug] if team['Rank'] == '1')
             self.winners.setdefault(self.college(winner), []).append((winner, regional))
-        self.codeforces = {}
-        for row in read_csv('codeforces.csv'):
-            self.codeforces.setdefault(row['Username'], []).append(row['Codeforces ID'])
-        self.check_codeforces()
+        self.members = {}
+        for row in read_csv('members.csv'):
+            self.members.setdefault(row['Username'], []).append((row['Member'], row['Codeforces ID']))
+        self.check_members()
 
     def load_teams(self, regional):
         teams = read_csv(f'{regional.slug}.csv')
@@ -108,27 +108,40 @@ class Site:
             raise SystemExit(f'{regional.slug}.csv is not in rank order')
         return teams
 
-    def check_codeforces(self):
-        unknown = [name for name in self.codeforces if name not in self.overall]
-        crowded = [name for name, ids in self.codeforces.items() if len(ids) > TEAM_SIZE]
-        ids = [handle.lower() for handles in self.codeforces.values() for handle in handles]
+    def check_members(self):
+        unknown = [name for name in self.members if name not in self.overall]
+        crowded = [name for name, members in self.members.items()
+                   if max(sum(bool(member[i]) for member in members) for i in (0, 1)) > TEAM_SIZE]
+        empty = [name for name, members in self.members.items() if not all(any(member) for member in members)]
+        ids = [handle.lower() for members in self.members.values() for _, handle in members if handle]
         repeated = sorted({handle for handle in ids if ids.count(handle) > 1})
-        if unknown or crowded or repeated:
-            raise SystemExit(f'codeforces.csv: unknown teams {unknown}, over {TEAM_SIZE} IDs {crowded}, repeated IDs {repeated}')
+        if unknown or crowded or empty or repeated:
+            raise SystemExit(f'members.csv: unknown teams {unknown}, over {TEAM_SIZE} names or IDs {crowded}, '
+                             f'empty rows {empty}, repeated IDs {repeated}')
 
     def college(self, team):
         # The overall list spells each college one way; the regional sites do not.
         return self.overall[team['Username']][3]
 
     def team_cell(self, username, name, extra=''):
-        """Team name, opening to show the members' Codeforces IDs when any are known."""
-        ids = self.codeforces.get(username)
-        if not ids:
+        """Team name, opening to its members. Each member with a confirmed Codeforces ID opens to show it."""
+        members = self.members.get(username)
+        if not members:
             return f'<td>{text(name)}{extra}</td>'
-        links = ''.join(f'<a href="https://codeforces.com/profile/{quote(handle, safe="")}">{text(handle)}</a>' for handle in ids)
-        if len(ids) < TEAM_SIZE:
-            links += f'{TEAM_SIZE - len(ids)} not found'
-        return f'<td><details class="ids"><summary>{text(name)}</summary><div>{links}</div></details>{extra}</td>'
+        link = lambda handle: f'<a href="https://codeforces.com/profile/{quote(handle, safe="")}">{text(handle)}</a>'
+        items, unmatched = '', []
+        for member, handle in members:
+            if member and handle:
+                items += f'<li><details><summary>{text(member)}</summary>{link(handle)}</details></li>'
+            elif member:
+                items += f'<li>{text(member)}</li>'
+            elif len(members) <= TEAM_SIZE:
+                items += f'<li>{link(handle)}</li>'
+            else:  # the team's ID, but it is not known which named member it belongs to
+                unmatched.append(link(handle))
+        if unmatched:
+            items += f'<li>Also in this team: {", ".join(unmatched)}</li>'
+        return f'<td><details class="team"><summary>{text(name)}</summary><ul>{items}</ul></details>{extra}</td>'
 
     def write(self, page, *, headings, rows, team_column, college_column, username_column=None, search_columns,
               summary='', legend='', **values):
@@ -159,11 +172,11 @@ class Site:
                    description='Unofficial copy of the final regional selection pool for the ICPC India Preliminary Contest 2026.',
                    source=POOL_SOURCE, eyebrow='ICPC INDIA PRELIMINARY CONTEST 2026',
                    caption='ICPC India Preliminary Contest 2026 — Final Regional Selection Pool',
-                   search_hint='Team name, institute, preliminary username or Codeforces ID',
+                   search_hint='Team name, institute, preliminary username, member or Codeforces ID',
                    headings=self.pool_headings, rows=rows,
                    username_column=1, team_column=2, college_column=3, search_columns=[1, 2, 3],
                    footer=f'Unofficial copy saved on {SAVED_ON}. Not run by ICPC or its organisers. For official updates, '
-                          f'visit <a href="https://indiaicpc.in/">indiaicpc.in</a>. {IDS_NOTE}')
+                          f'visit <a href="https://indiaicpc.in/">indiaicpc.in</a>. {MEMBERS_NOTE}')
 
     def build_teams(self, regional):
         """One regional's teams, sorted by overall preliminary standing."""
@@ -186,13 +199,13 @@ class Site:
                    source=regional.source, eyebrow=regional.event.upper(),
                    summary=f'{count}, sorted by overall standing. Onsite: {regional.dates}.',
                    caption=f'{regional.event} — {kind} Teams by Overall Standing',
-                   search_hint=f'Team name, institute, {regional.column.lower()}, preliminary username or Codeforces ID',
+                   search_hint=f'Team name, institute, {regional.column.lower()}, preliminary username, member or Codeforces ID',
                    headings=['Standing', seed_heading, *self.pool_headings[1:4], regional.column, *self.pool_headings[4:]],
                    rows=rows, username_column=2, team_column=3, college_column=4, search_columns=[2, 3, 4, 5],
                    footer=f'Unofficial copy saved on {SAVED_ON}. Not run by ICPC or its organisers. '
                           f'Team list from <a href="{regional.source}">{urlsplit(regional.source).hostname}</a>. '
                           f'Standings from the <a href="index.html">overall selection pool</a>. {seed_heading} orders these teams by '
-                          f'preliminary standing. It is calculated here and is not an official rank. {IDS_NOTE}')
+                          f'preliminary standing. It is calculated here and is not an official rank. {MEMBERS_NOTE}')
 
     def other_regional(self, regional, team):
         """Left-hand cell text, and whether the team ranked better at another finished regional."""
@@ -240,12 +253,12 @@ class Site:
                    source=regional.source, eyebrow=regional.event.upper(),
                    summary=f'{len(rows)} teams. Onsite: {regional.dates}.', legend=legend,
                    caption=f'{regional.event} — Final Ranklist',
-                   search_hint='Team name, institute, centre or Codeforces ID' if has_centres else 'Team name, institute or Codeforces ID',
+                   search_hint='Team name, institute, centre, member or Codeforces ID' if has_centres else 'Team name, institute, member or Codeforces ID',
                    headings=headings, rows=rows, team_column=2, college_column=3,
                    search_columns=[0, 2, 3, 4] if has_centres else [0, 2, 3],
                    footer=f'Unofficial copy saved on {SAVED_ON}. Not run by ICPC or its organisers. '
                           f'Results from <a href="{regional.source}">{urlsplit(regional.source).hostname}</a>. '
-                          f'The AWF, better-rank and Amritapuri marks are added here and are not official. {IDS_NOTE}')
+                          f'The AWF, better-rank and Amritapuri marks are added here and are not official. {MEMBERS_NOTE}')
 
 
 def main():

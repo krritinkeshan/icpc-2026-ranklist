@@ -25,7 +25,7 @@ These are added here and are not official.
 ## Data
 
 - `chennai.csv`, `kanpur.csv` and `mathura.csv` hold the final ranklists. These sites do not publish preliminary usernames with their results, so each team was linked to its `Username` through the site's selection list. `Matched By` shows how.
-- `codeforces.csv` holds members' Codeforces IDs, for regional teams that solved 6 or more preliminary problems. `Found By` shows how each was found. IDs that could not be confirmed are left out.
+- `members.csv` holds team members, with a Codeforces ID where one is confirmed. Names come from ICPC's public Kanpur team page, the Mathura participant list, and members' own Codeforces profiles or team posts. `Found By` shows how each ID was found. An ID is listed only when two things agree, such as name and college.
 - A "seed" on a regional page is a team's order by preliminary standing. It is calculated here.
 
 To rebuild every page after changing a CSV, `pool.json` or `template.html`:

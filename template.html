@@ -22,7 +22,7 @@ tbody tr:nth-child(even){background:#f4f8fc}tbody tr:hover{background:#eaf2fa}
 .out.swatch,tbody tr.out,tbody tr.out:hover{background:#fde0de}.better.swatch,tbody tr.better,tbody tr.better:hover{background:#fff1b8}
 .tag{display:inline-block;margin-left:6px;padding:0 8px;border-radius:999px;background:#e3edf7;color:var(--navy);font-size:12px;white-space:nowrap}
 .note{display:block;margin-top:4px;color:#8c1c24;font-size:12px;font-weight:normal}
-.ids summary{cursor:pointer;list-style:none;text-decoration:underline dotted;text-underline-offset:4px}.ids summary::-webkit-details-marker{display:none}.ids summary:hover{color:#125d9e}.ids div{margin-top:4px;font-size:13px;font-weight:normal}.ids div a{display:block}
+.team summary{cursor:pointer;list-style:none;text-decoration:underline dotted;text-underline-offset:4px}.team summary::-webkit-details-marker{display:none}.team summary:hover{color:#125d9e}.team ul{list-style:none;margin:6px 0 0;padding:0;font-size:13px;font-weight:normal}.team li{margin:3px 0}.team li a{font-weight:bold}
 [hidden]{display:none!important}
 footer{font-size:14px;color:#526477;padding:24px 0 4px}footer p{margin:4px 0}.hint{font-size:13px;color:#526477}
 {{column_css}}
@@ -45,7 +45,7 @@ footer{font-size:14px;color:#526477;padding:24px 0 4px}footer p{margin:4px 0}.hi
 <p class="status" id="status" aria-live="polite">{{row_count}} teams.</p>
 <p id="empty" hidden>No teams match your search. Try another name or clear the search.</p>
 <noscript><p>Please enable JavaScript for search and 100-team pages. All teams are shown below when JavaScript is disabled.</p></noscript>
-<p class="hint">Click an underlined team name to see its members' Codeforces IDs. On smaller screens, scroll the table sideways to view all columns.</p>
+<p class="hint">Click an underlined team name to see its members, then an underlined member for their Codeforces ID. On smaller screens, scroll the table sideways to view all columns.</p>
 <div class="table-wrap" role="region" aria-label="{{title}}" tabindex="0">
 <table><caption>{{caption}}</caption><thead><tr>{{headings}}</tr></thead><tbody id="results">
 {{rows}}
